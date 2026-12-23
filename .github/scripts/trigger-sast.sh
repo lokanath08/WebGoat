@@ -92,12 +92,30 @@ for _ in $(seq 1 80); do   # 80 x 30 s = 40 min
     completed)
       echo "Findings: $(jq -r '.findings_count' <<<"$st")"
       echo "Severity: $(jq -c '.severity_summary' <<<"$st")"
+
+      # Only thresholds that are set get sent; an unset one means that severity is not gated.
+      q=""
+      [ -n "${MAX_CRITICAL:-}" ] && q="${q}&max_critical=$MAX_CRITICAL"
+      [ -n "${MAX_HIGH:-}" ] && q="${q}&max_high=$MAX_HIGH"
+      gate=$(call GET "$API/pentests/$SCAN_ID/gate?${q#&}") || { echo "::error::gate API call failed"; exit 2; }
+      passed=$(jq -r '.passed' <<<"$gate")
+      echo "Gate: confirmed=$(jq -c '.confirmed' <<<"$gate") needs_review=$(jq -c '.needs_review' <<<"$gate") thresholds=$(jq -c '.thresholds' <<<"$gate") passed=$passed"
+
       {
         echo "### SAST scan (POC) — PR #$PR_NUMBER"
         echo "- Scan ID: \`$SCAN_ID\`"
         echo "- Findings: $(jq -r '.findings_count' <<<"$st")"
-        echo "- Severity: \`$(jq -c '.severity_summary' <<<"$st")\`"
+        echo "- Confirmed: \`$(jq -c '.confirmed' <<<"$gate")\`"
+        echo "- Needs review (not gated): \`$(jq -c '.needs_review' <<<"$gate")\`"
+        echo "- Thresholds: \`$(jq -c '.thresholds' <<<"$gate")\`"
+        if [ "$passed" = "true" ]; then echo "- Gate: ✅ passed"; else echo "- Gate: ❌ failed — $(jq -r '.reasons // [] | join("; ")' <<<"$gate")"; fi
       } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
+
+      if [ "$passed" != "true" ]; then
+        echo "::error::Security gate failed: $(jq -r '.reasons // [] | join("; ")' <<<"$gate")"
+        exit 1
+      fi
+      echo "Security gate passed"
       exit 0 ;;
     failed|aborted|cancelled)
       echo "::error::scan ended with status $status"; exit 2 ;;

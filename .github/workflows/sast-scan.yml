@@ -30,4 +30,7 @@ jobs:
           PR_SHA: ${{ github.event.pull_request.head.sha }}
           REPO_URL: ${{ github.server_url }}/${{ github.repository }}.git
           WAIT_FOR_RESULT: "true"
+          # Security gate: fail the job when confirmed findings exceed these. Remove a line to stop gating that severity.
+          MAX_CRITICAL: "0"
+          MAX_HIGH: "5"
         run: bash .github/scripts/trigger-sast.sh
