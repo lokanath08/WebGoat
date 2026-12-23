@@ -34,8 +34,16 @@ call() {
 }
 
 find_campaign() {
-  call GET "$API/projects/$INSPYRED_PROJECT_ID/campaigns" |
-    jq -r --arg s "$SLUG" '.items[] | select(.slug == $s) | .id' | head -n1
+  local resp
+  resp=$(call GET "$API/projects/$INSPYRED_PROJECT_ID/campaigns")
+  # Accept a bare array or {items|data|campaigns:[...]}; null list = no campaigns.
+  if ! jq -e 'type == "array" or type == "object"' >/dev/null 2>&1 <<<"$resp"; then
+    echo "::error::campaign list is not JSON: ${resp:0:300}" >&2
+    return 1
+  fi
+  jq -r --arg s "$SLUG" '
+    (if type == "array" then . else (.items // .data // .campaigns // []) end)
+    | (. // []) | .[] | select(.slug == $s) | .id' <<<"$resp" | head -n1
 }
 
 echo "PR #$PR_NUMBER  branch=$PR_BRANCH  commit=$PR_SHA"
