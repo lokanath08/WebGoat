@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# POC: find/create the PR's SAST campaign, start a scan, optionally wait and print the summary.
-# No quality gate: findings never fail the job; only API/setup errors do.
+# Find/create the PR's SAST campaign, start a scan, wait, then apply the security gate.
+# Exit codes: 0 = gate passed, 1 = gate failed (confirmed findings over MAX_CRITICAL/MAX_HIGH), 2 = API/setup error.
 set -euo pipefail
 
 : "${INSPYRED_URL:?set repo variable INSPYRED_URL}"
