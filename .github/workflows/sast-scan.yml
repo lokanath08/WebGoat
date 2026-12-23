@@ -1,0 +1,33 @@
+name: SAST Scan (POC)
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    branches: [master]
+
+# A newer push on the same PR cancels the older run.
+concurrency:
+  group: sast-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  sast-scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Trigger SAST scan
+        env:
+          INSPYRED_URL: https://testinginspyred.app.inspynet.ai/pentest-console
+          MODELS_FILE: .github/inspyred-models.json
+          INSPYRED_PROJECT_ID: 10324603-ee9e-44a3-a812-2900c8ed604a
+          # Set one of these as a repo secret: machine token (preferred) or browser cp_session cookie (POC, expires in 7 days).
+          INSPYRED_TOKEN: ${{ secrets.INSPYRED_TOKEN }}
+          INSPYRED_SESSION: ${{ secrets.INSPYRED_SESSION }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_BRANCH: ${{ github.head_ref }}
+          PR_SHA: ${{ github.event.pull_request.head.sha }}
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}.git
+          WAIT_FOR_RESULT: "true"
+        run: bash .github/scripts/trigger-sast.sh

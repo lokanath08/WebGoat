@@ -1,0 +1,95 @@
+#!/usr/bin/env bash
+# POC: find/create the PR's SAST campaign, start a scan, optionally wait and print the summary.
+# No quality gate: findings never fail the job; only API/setup errors do.
+set -euo pipefail
+
+: "${INSPYRED_URL:?set repo variable INSPYRED_URL}"
+: "${INSPYRED_PROJECT_ID:?set repo variable INSPYRED_PROJECT_ID}"
+: "${PR_NUMBER:?}" "${PR_BRANCH:?}" "${PR_SHA:?}" "${REPO_URL:?}"
+
+API="${INSPYRED_URL%/}/api"
+SLUG="pr-${PR_NUMBER}"
+if [ -n "${INSPYRED_TOKEN:-}" ]; then
+  AUTH=(-H "Authorization: Bearer ${INSPYRED_TOKEN}")
+elif [ -n "${INSPYRED_SESSION:-}" ]; then
+  AUTH=(-H "Cookie: cp_session=${INSPYRED_SESSION}")
+else
+  echo "::error::set repo secret INSPYRED_TOKEN or INSPYRED_SESSION"; exit 2
+fi
+AUTH+=(-H "Content-Type: application/json")
+
+# Prints the response body; exits non-zero (with body) on HTTP >= 400.
+call() {
+  local method=$1 url=$2 body=${3:-} extra=("${@:4}")
+  local out code
+  out=$(mktemp)
+  code=$(curl -sS -o "$out" -w '%{http_code}' -X "$method" "${AUTH[@]}" ${extra[@]+"${extra[@]}"} \
+    ${body:+--data "$body"} "$url")
+  if [ "$code" -ge 400 ]; then
+    echo "::error::$method $url -> HTTP $code: $(cat "$out")" >&2
+    rm -f "$out"
+    return 1
+  fi
+  cat "$out"; rm -f "$out"
+}
+
+find_campaign() {
+  call GET "$API/projects/$INSPYRED_PROJECT_ID/campaigns" |
+    jq -r --arg s "$SLUG" '.items[] | select(.slug == $s) | .id' | head -n1
+}
+
+echo "PR #$PR_NUMBER  branch=$PR_BRANCH  commit=$PR_SHA"
+
+CAMPAIGN_ID=$(find_campaign)
+if [ -z "$CAMPAIGN_ID" ]; then
+  echo "Creating campaign $SLUG ..."
+  body=$(jq -n --arg n "PR-$PR_NUMBER ($PR_BRANCH)" --arg s "$SLUG" \
+    --arg u "$REPO_URL" --arg b "$PR_BRANCH" \
+    '{name:$n, slug:$s, category:"Codebase Validation",
+      repository:{url:$u, branch:$b, auth_method:"none"}}')
+  # 409 = another run created it first; fall back to lookup.
+  if created=$(call POST "$API/projects/$INSPYRED_PROJECT_ID/campaigns" "$body" 2>/dev/null); then
+    CAMPAIGN_ID=$(jq -r '.id' <<<"$created")
+    # Models are set once, on the run that creates the campaign.
+    if [ -n "${MODELS_FILE:-}" ] && [ -f "$MODELS_FILE" ]; then
+      call PUT "$API/campaigns/$CAMPAIGN_ID/models" "$(jq -c . "$MODELS_FILE")" >/dev/null
+      echo "Models applied from $MODELS_FILE"
+    fi
+  else
+    CAMPAIGN_ID=$(find_campaign)
+  fi
+fi
+[ -n "$CAMPAIGN_ID" ] || { echo "::error::could not create or find campaign $SLUG"; exit 2; }
+echo "Campaign: $CAMPAIGN_ID"
+
+# Same PR + same commit → same key, so a re-run returns the existing scan.
+SCAN=$(call POST "$API/projects/$INSPYRED_PROJECT_ID/pentests" \
+  "$(jq -n --arg c "$CAMPAIGN_ID" '{campaign_id:$c}')" \
+  -H "Idempotency-Key: $SLUG-$PR_SHA")
+SCAN_ID=$(jq -r '.id' <<<"$SCAN")
+[ -n "$SCAN_ID" ] && [ "$SCAN_ID" != "null" ] || { echo "::error::scan not created: $SCAN"; exit 2; }
+echo "SAST scan started: $SCAN_ID"
+
+[ "${WAIT_FOR_RESULT:-true}" = "true" ] || exit 0
+
+for _ in $(seq 1 80); do   # 80 x 30 s = 40 min
+  st=$(call GET "$API/pentests/$SCAN_ID/status")
+  status=$(jq -r '.status' <<<"$st")
+  echo "status: $status"
+  case "$status" in
+    completed)
+      echo "Findings: $(jq -r '.findings_count' <<<"$st")"
+      echo "Severity: $(jq -c '.severity_summary' <<<"$st")"
+      {
+        echo "### SAST scan (POC) — PR #$PR_NUMBER"
+        echo "- Scan ID: \`$SCAN_ID\`"
+        echo "- Findings: $(jq -r '.findings_count' <<<"$st")"
+        echo "- Severity: \`$(jq -c '.severity_summary' <<<"$st")\`"
+      } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
+      exit 0 ;;
+    failed|aborted|cancelled)
+      echo "::error::scan ended with status $status"; exit 2 ;;
+  esac
+  sleep 30
+done
+echo "::warning::scan still running after 40 min; check it in the UI (scan $SCAN_ID)"

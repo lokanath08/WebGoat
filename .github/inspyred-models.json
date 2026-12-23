@@ -1,0 +1,16 @@
+{
+  "mappings": [
+    { "route": "planner",              "model_id": "aefdebfd-8ad8-482b-9c65-bbf7ca843ce2", "tokens": 40000, "enabled": true },
+    { "route": "plan_revise",          "model_id": "aefdebfd-8ad8-482b-9c65-bbf7ca843ce2", "tokens": 40000, "enabled": true },
+    { "route": "agent_decide",         "model_id": "aefdebfd-8ad8-482b-9c65-bbf7ca843ce2", "tokens": 40000, "enabled": true },
+    { "route": "supervisor",           "model_id": "aefdebfd-8ad8-482b-9c65-bbf7ca843ce2", "tokens": 40000, "enabled": true },
+    { "route": "reporter",             "model_id": "f2f00f9e-bc39-4ea6-a7ad-8b8af8ae6c5d", "tokens": 40000, "enabled": true },
+    { "route": "interview",            "model_id": "f2f00f9e-bc39-4ea6-a7ad-8b8af8ae6c5d", "tokens": 40000, "enabled": true },
+    { "route": "validator",            "model_id": "aefdebfd-8ad8-482b-9c65-bbf7ca843ce2", "tokens": 40000, "enabled": true },
+    { "route": "narrator",             "model_id": "f2f00f9e-bc39-4ea6-a7ad-8b8af8ae6c5d", "tokens": 40000, "enabled": true },
+    { "route": "description_enricher", "model_id": "f2f00f9e-bc39-4ea6-a7ad-8b8af8ae6c5d", "tokens": 40000, "enabled": true },
+    { "route": "remediation",          "model_id": "f2f00f9e-bc39-4ea6-a7ad-8b8af8ae6c5d", "tokens": 40000, "enabled": true },
+    { "route": "cwe_enricher",         "model_id": "f2f00f9e-bc39-4ea6-a7ad-8b8af8ae6c5d", "tokens": 40000, "enabled": true },
+    { "route": "evidence_enricher",    "model_id": "f2f00f9e-bc39-4ea6-a7ad-8b8af8ae6c5d", "tokens": 40000, "enabled": true }
+  ]
+}
