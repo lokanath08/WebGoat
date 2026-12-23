@@ -41,9 +41,10 @@ find_campaign() {
     echo "::error::campaign list is not JSON: ${resp:0:300}" >&2
     return 1
   fi
-  jq -r --arg s "$SLUG" '
-    (if type == "array" then . else (.items // .data // .campaigns // []) end)
-    | (. // []) | .[] | select(.slug == $s) | .id' <<<"$resp" | head -n1
+  echo "campaign list shape: $(jq -c 'if type == "array" then "array[\(length)] of \(.[0] | type)" else keys end' <<<"$resp")" >&2
+  # Search at any depth so the lookup doesn't depend on the response wrapper.
+  jq -r --arg s "$SLUG" \
+    '[.. | objects | select(.slug? == $s and has("id")) | .id] | .[0] // empty' <<<"$resp"
 }
 
 echo "PR #$PR_NUMBER  branch=$PR_BRANCH  commit=$PR_SHA"
