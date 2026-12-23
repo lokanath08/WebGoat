@@ -193,4 +193,5 @@ Ubuntu:
 5. Modify the <tomcat>/conf/tomcat-users.xml to add in WebGoat users and roles
     - see the FAQ for directions 
 6. Start the tomcat server (default is usually port 8080)
-7. Browse to http://localhost:8080/WebGoat/attack
+7. Browse to http://localhost:8080/WebGoat/attack// sast trigger test
+// token test

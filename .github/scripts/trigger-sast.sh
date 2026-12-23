@@ -30,12 +30,23 @@ call() {
     rm -f "$out"
     return 1
   fi
-  cat "$out"; rm -f "$out"
+  # The console API wraps bodies as {"data": ..., "trace_id": ...}; return the inner payload.
+  jq -c 'if type == "object" and has("data") and has("trace_id") then .data else . end' "$out" 2>/dev/null || cat "$out"
+  rm -f "$out"
 }
 
 find_campaign() {
-  call GET "$API/projects/$INSPYRED_PROJECT_ID/campaigns" |
-    jq -r --arg s "$SLUG" '.items[] | select(.slug == $s) | .id' | head -n1
+  local resp
+  resp=$(call GET "$API/projects/$INSPYRED_PROJECT_ID/campaigns")
+  # Accept a bare array or {items|data|campaigns:[...]}; null list = no campaigns.
+  if ! jq -e 'type == "array" or type == "object"' >/dev/null 2>&1 <<<"$resp"; then
+    echo "::error::campaign list is not JSON: ${resp:0:300}" >&2
+    return 1
+  fi
+  echo "campaign list shape: $(jq -c 'if type == "array" then "array[\(length)] of \(.[0] | type)" else keys end' <<<"$resp")" >&2
+  # Search at any depth so the lookup doesn't depend on the response wrapper.
+  jq -r --arg s "$SLUG" \
+    '[.. | objects | select(.slug? == $s and has("id")) | .id] | .[0] // empty' <<<"$resp"
 }
 
 echo "PR #$PR_NUMBER  branch=$PR_BRANCH  commit=$PR_SHA"
@@ -49,18 +60,19 @@ if [ -z "$CAMPAIGN_ID" ]; then
       repository:{url:$u, branch:$b, auth_method:"none"}}')
   # 409 = another run created it first; fall back to lookup.
   if created=$(call POST "$API/projects/$INSPYRED_PROJECT_ID/campaigns" "$body" 2>/dev/null); then
-    CAMPAIGN_ID=$(jq -r '.id' <<<"$created")
-    # Models are set once, on the run that creates the campaign.
-    if [ -n "${MODELS_FILE:-}" ] && [ -f "$MODELS_FILE" ]; then
-      call PUT "$API/campaigns/$CAMPAIGN_ID/models" "$(jq -c . "$MODELS_FILE")" >/dev/null
-      echo "Models applied from $MODELS_FILE"
-    fi
+    CAMPAIGN_ID=$(jq -r '.id // empty' <<<"$created")
   else
     CAMPAIGN_ID=$(find_campaign)
   fi
 fi
 [ -n "$CAMPAIGN_ID" ] || { echo "::error::could not create or find campaign $SLUG"; exit 2; }
 echo "Campaign: $CAMPAIGN_ID"
+
+# Bulk upsert: safe every run, and keeps the campaign in sync with the models file.
+if [ -n "${MODELS_FILE:-}" ] && [ -f "$MODELS_FILE" ]; then
+  call PUT "$API/campaigns/$CAMPAIGN_ID/models" "$(jq -c . "$MODELS_FILE")" >/dev/null
+  echo "Models applied from $MODELS_FILE"
+fi
 
 # Same PR + same commit → same key, so a re-run returns the existing scan.
 SCAN=$(call POST "$API/projects/$INSPYRED_PROJECT_ID/pentests" \
